@@ -1,0 +1,153 @@
+name: Import Maps from HTML
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'imports/*.html'
+      - 'imports/*.htm'
+      - 'imports/*.HTML'
+      - 'imports/*.HTM'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pages: write
+
+concurrency:
+  group: import-maps
+  cancel-in-progress: false
+
+jobs:
+  import-maps:
+    name: Extract maps & update GitHub Pages
+    runs-on: ubuntu-latest
+    outputs:
+      updated: ${{ steps.commit.outputs.updated }}
+
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 1
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Extract uploaded HTML map export(s)
+        id: extract
+        run: |
+          shopt -s nullglob nocaseglob
+          processed=0
+
+          # 1. Process index.html first if present (full map sync)
+          for f in imports/index.html imports/index.htm; do
+            echo "Importing full export: $f"
+            node scripts/extract-from-export.mjs "$f"
+            rm -f "$f"
+            processed=$((processed + 1))
+          done
+
+          # 2. Process any remaining uploaded HTML exports
+          for f in imports/*.html imports/*.htm; do
+            base="$(basename "$f")"
+            case "$base" in
+              dodaj-*|append-*)
+                echo "Appending zones from: $f"
+                node scripts/extract-from-export.mjs "$f" --append
+                ;;
+              *)
+                echo "Importing full export: $f"
+                node scripts/extract-from-export.mjs "$f"
+                ;;
+            esac
+            rm -f "$f"
+            processed=$((processed + 1))
+          done
+
+          echo "processed=$processed" >> "$GITHUB_OUTPUT"
+          if [ "$processed" -eq 0 ]; then
+            echo "No HTML files found in imports/."
+          fi
+
+      - name: Commit extracted maps and bump SW cache
+        id: commit
+        if: steps.extract.outputs.processed != '0'
+        run: |
+          if [ -z "$(git status --porcelain data/ sw.js imports/)" ]; then
+            echo "No map changes detected."
+            echo "updated=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          ZONES=$(node -e "const m = JSON.parse(require('fs').readFileSync('data/manifest.json','utf8')); console.log(m.zones.map(z=>z.name).join(', '));")
+          COUNT=$(node -e "const m = JSON.parse(require('fs').readFileSync('data/manifest.json','utf8')); console.log(m.zones.length);")
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/ sw.js imports/
+          git commit -m "Aktualizacja map ($COUNT): $ZONES"
+          git push origin main
+          echo "updated=true" >> "$GITHUB_OUTPUT"
+
+      - name: Trigger GitHub Pages rebuild
+        if: steps.commit.outputs.updated == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh api -X POST "repos/${{ github.repository }}/pages/builds" || true
+
+  rebuild-apk:
+    name: Rebuild Android APK with updated maps
+    needs: import-maps
+    if: needs.import-maps.outputs.updated == 'true'
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout updated main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Setup JDK 21
+        uses: actions/setup-java@v5
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Setup Gradle cache
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Sync web assets to Capacitor Android
+        run: npm run cap:sync
+
+      - name: Build Debug APK
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug
+
+      - name: Prepare APK artifact
+        run: |
+          mkdir -p release
+          cp android/app/build/outputs/apk/debug/app-debug.apk "release/Mapy-Batymetryczne-PZW-Katowice.apk"
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Mapy-Batymetryczne-PZW-Katowice-APK
+          path: release/Mapy-Batymetryczne-PZW-Katowice.apk
+          retention-days: 90

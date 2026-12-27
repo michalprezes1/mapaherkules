@@ -468,6 +468,40 @@ body {
   flex-shrink: 0;
 }
 
+/* Non-blocking OTA map sync indicator */
+#sync-pill {
+  position: absolute;
+  top: calc(98px + var(--safe-top));
+  right: calc(8px + var(--safe-right));
+  z-index: 1036;
+  display: none;
+  align-items: center;
+  gap: 7px;
+  background: rgba(18, 28, 42, 0.94);
+  border: 1px solid rgba(56, 189, 248, 0.5);
+  color: #bae6fd;
+  padding: 5px 10px;
+  border-radius: 99px;
+  font-size: 11px;
+  font-weight: 600;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
+  pointer-events: none;
+}
+
+#sync-pill.visible {
+  display: flex;
+}
+
+.sync-spinner {
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  border: 2px solid rgba(56, 189, 248, 0.28);
+  border-top-color: var(--accent);
+  animation: spin 0.75s linear infinite;
+  flex-shrink: 0;
+}
+
 /* Toast notifications */
 #toast {
   position: fixed;

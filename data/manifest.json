@@ -1,5 +1,7 @@
 {
-  "version": 1798381848029,
+  "version": "f0eb265ddeed",
+  "dataHash": "f0eb265ddeed",
+  "generatedAt": 1798383920146,
   "initAlpha": 1,
   "initHillshade": true,
   "hillshadeStrength": 0.8,
@@ -287,5 +289,34 @@
     "./data/zones/3/hillshade-0.25.png",
     "./data/zones/3/hillshade-0.5.png",
     "./data/zones/3/hillshade-0.75.png"
-  ]
+  ],
+  "fileHashes": {
+    "./data/zones/1/depth-grid.json": "5143812bc521",
+    "./data/zones/1/bathy-1.png": "2427d44ce227",
+    "./data/zones/1/bathy-0.25.png": "698eda5a2fbe",
+    "./data/zones/1/bathy-0.5.png": "344b3df5bac3",
+    "./data/zones/1/bathy-0.75.png": "2bdfc87d9d41",
+    "./data/zones/1/hillshade-1.png": "523158992454",
+    "./data/zones/1/hillshade-0.25.png": "f14f27804a28",
+    "./data/zones/1/hillshade-0.5.png": "8baff010b687",
+    "./data/zones/1/hillshade-0.75.png": "cab0429807f3",
+    "./data/zones/2/depth-grid.json": "397d35ea61b1",
+    "./data/zones/2/bathy-1.png": "1a75ce2f60f6",
+    "./data/zones/2/bathy-0.25.png": "539f21fbdb6a",
+    "./data/zones/2/bathy-0.5.png": "1e1e3eee326e",
+    "./data/zones/2/bathy-0.75.png": "a6a28c8e7dc1",
+    "./data/zones/2/hillshade-1.png": "ba7bfc8dd493",
+    "./data/zones/2/hillshade-0.25.png": "6a05a58dd4a4",
+    "./data/zones/2/hillshade-0.5.png": "d24e3b437b82",
+    "./data/zones/2/hillshade-0.75.png": "b40cc52aa749",
+    "./data/zones/3/depth-grid.json": "d4448dba1808",
+    "./data/zones/3/bathy-1.png": "25bb830beb57",
+    "./data/zones/3/bathy-0.25.png": "f738f1bca02c",
+    "./data/zones/3/bathy-0.5.png": "f778e0e03a7a",
+    "./data/zones/3/bathy-0.75.png": "7c6a857eafa4",
+    "./data/zones/3/hillshade-1.png": "baf226e3458f",
+    "./data/zones/3/hillshade-0.25.png": "def7181fb9fd",
+    "./data/zones/3/hillshade-0.5.png": "79a9b14454fd",
+    "./data/zones/3/hillshade-0.75.png": "3271e9628fa7"
+  }
 }

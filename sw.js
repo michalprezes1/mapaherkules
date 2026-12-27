@@ -1,6 +1,8 @@
-const SHELL_CACHE = 'pzw-katowice-bathy-v1';
+const SHELL_CACHE = 'pzw-katowice-bathy-f0eb265ddeed';
 const TILE_CACHE = 'pzw-katowice-tiles-v1';
+const OTA_CACHE = 'pzw-katowice-ota-maps-v1';
 const MAX_CACHED_TILES = 400;
+const NETWORK_TIMEOUT_MS = 2500;
 
 const APP_SHELL_ASSETS = [
   './',
@@ -27,6 +29,8 @@ const TILE_HOSTS = new Set([
   'mapy.geoportal.gov.pl'
 ]);
 
+const PRESERVED_CACHES = new Set([SHELL_CACHE, TILE_CACHE, OTA_CACHE]);
+
 self.addEventListener('install', (event) => {
   event.waitUntil(
     (async () => {
@@ -40,21 +44,20 @@ self.addEventListener('install', (event) => {
           const dataAssets = Array.isArray(manifest.offlineAssets)
             ? manifest.offlineAssets
             : [];
-          // Cache in small batches so mobile browsers don't choke on parallel requests
           const batchSize = 6;
           for (let i = 0; i < dataAssets.length; i += batchSize) {
             const batch = dataAssets.slice(i, i + batchSize);
             await Promise.all(
               batch.map((asset) =>
                 cache.add(asset).catch(() => {
-                  // Individual asset failure shouldn't break SW installation
+                  // Individual asset failure should not break SW install
                 })
               )
             );
           }
         }
       } catch {
-        // Offline during install or manifest unavailable; shell is still cached
+        // Offline during install; shell is still cached
       }
 
       await self.skipWaiting();
@@ -68,7 +71,7 @@ self.addEventListener('activate', (event) => {
       const keys = await caches.keys();
       await Promise.all(
         keys
-          .filter((k) => k !== SHELL_CACHE && k !== TILE_CACHE)
+          .filter((k) => !PRESERVED_CACHES.has(k))
           .map((k) => caches.delete(k))
       );
       await self.clients.claim();
@@ -81,6 +84,31 @@ async function trimTileCache(cache) {
   if (keys.length <= MAX_CACHED_TILES) return;
   const excess = keys.length - MAX_CACHED_TILES;
   await Promise.all(keys.slice(0, excess).map((req) => cache.delete(req)));
+}
+
+async function networkFirstWithTimeout(req, cache, cacheKey) {
+  const cached = await cache.match(cacheKey || req);
+  let timeoutId;
+  const networkPromise = fetch(req)
+    .then((res) => {
+      if (res && res.ok) {
+        cache.put(cacheKey || req, res.clone());
+      }
+      return res;
+    })
+    .catch(() => null);
+
+  if (!cached) {
+    return (await networkPromise) || new Response('Offline', { status: 503 });
+  }
+
+  const timeoutPromise = new Promise((resolve) => {
+    timeoutId = setTimeout(() => resolve(null), NETWORK_TIMEOUT_MS);
+  });
+
+  const fastNet = await Promise.race([networkPromise, timeoutPromise]);
+  clearTimeout(timeoutId);
+  return fastNet || cached;
 }
 
 self.addEventListener('fetch', (event) => {
@@ -119,35 +147,34 @@ self.addEventListener('fetch', (event) => {
   // Only handle same-origin requests beyond tile hosts
   if (url.origin !== self.location.origin) return;
 
-  // Navigation requests: serve cached shell fast and refresh in background
-  if (req.mode === 'navigate') {
+  // Bypass SW cache for cache-busted OTA sync checks (?t=... or ?v=...)
+  if (url.pathname.includes('/data/') && (url.searchParams.has('t') || url.searchParams.has('v'))) {
+    return;
+  }
+
+  // Navigation & app shell code: network-first with 2.5s timeout fallback to cache
+  // so UI/code updates appear immediately on open while still starting fast offline.
+  if (
+    req.mode === 'navigate' ||
+    url.pathname.endsWith('/index.html') ||
+    url.pathname.endsWith('/js/app.js') ||
+    url.pathname.endsWith('/css/app.css') ||
+    url.pathname.endsWith('/manifest.webmanifest')
+  ) {
     event.respondWith(
       (async () => {
         const cache = await caches.open(SHELL_CACHE);
-        const cached =
-          (await cache.match('./index.html')) || (await cache.match('./'));
-        const networkPromise = fetch(req)
-          .then((res) => {
-            if (res && res.ok) {
-              cache.put('./index.html', res.clone());
-            }
-            return res;
-          })
-          .catch(() => null);
-
-        if (cached) {
-          event.waitUntil(networkPromise);
-          return cached;
-        }
-        return (await networkPromise) || new Response('Offline', { status: 503 });
+        const key = req.mode === 'navigate' ? './index.html' : req;
+        return networkFirstWithTimeout(req, cache, key);
       })()
     );
     return;
   }
 
-  // Immutable bathymetry zone data, vendor libs, icons: cache-first
+  // Bundled data snapshot, vendor libs, and icons: cache-first matching SHELL_CACHE.
+  // Live map updates are fetched directly with ?t= / ?v= and stored in OTA_CACHE by js/app.js.
   if (
-    url.pathname.includes('/data/zones/') ||
+    url.pathname.includes('/data/') ||
     url.pathname.includes('/vendor/') ||
     url.pathname.includes('/icons/')
   ) {
@@ -163,28 +190,5 @@ self.addEventListener('fetch', (event) => {
         return res;
       })()
     );
-    return;
   }
-
-  // App code & manifest.json: stale-while-revalidate
-  event.respondWith(
-    (async () => {
-      const cache = await caches.open(SHELL_CACHE);
-      const cached = await cache.match(req);
-      const networkPromise = fetch(req)
-        .then((res) => {
-          if (res && res.ok) {
-            cache.put(req, res.clone());
-          }
-          return res;
-        })
-        .catch(() => null);
-
-      if (cached) {
-        event.waitUntil(networkPromise);
-        return cached;
-      }
-      return (await networkPromise) || new Response('Offline', { status: 503 });
-    })()
-  );
 });

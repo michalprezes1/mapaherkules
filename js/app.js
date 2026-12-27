@@ -3,6 +3,9 @@
 
   const EARTH_R = 6378137.0;
   const PREFS_KEY = 'pzw_katowice_bathy_prefs_v1';
+  const OTA_CACHE_NAME = 'pzw-katowice-ota-maps-v1';
+  const GITHUB_PAGES_BASE = 'https://michalprezes1.github.io/mapaherkules/';
+  const SYNC_COOLDOWN_MS = 30000;
 
   const cap = typeof window !== 'undefined' ? window.Capacitor : null;
   const isNative = Boolean(cap && typeof cap.isNativePlatform === 'function' && cap.isNativePlatform());
@@ -23,6 +26,8 @@
   const legendStepTitle = document.getElementById('legend-step-title');
   const legendItemsEl = document.getElementById('legend-items');
   const offlinePill = document.getElementById('offline-pill');
+  const syncPill = document.getElementById('sync-pill');
+  const syncPillText = document.getElementById('sync-pill-text');
   const loadingOverlay = document.getElementById('loading-overlay');
   const errorNotice = document.getElementById('error-notice');
   const errorNoticeText = document.getElementById('error-notice-text');
@@ -31,11 +36,16 @@
 
   // App state
   let DATA = null;
+  let bundledManifest = null;
+  let activeSourceIsOta = false;
+
   const depthGrids = new Map();
   const depthGridPromises = new Map();
+  const activeBlobUrls = new Map();
 
   let basemapIdx = 0;
   let stepIdx = 0;
+  let stepRenderToken = 0;
   let hillshadeOn = true;
   let currentAlpha = 1.0;
   let activeZoneIdx = 0;
@@ -46,6 +56,11 @@
   let activeBasemapLayer = null;
   let bathyOverlays = [];
   let hillshadeOverlays = [];
+
+  // OTA sync state
+  let syncInProgress = false;
+  let lastSyncCheckAt = 0;
+  let swRegistration = null;
 
   // GPS state
   let gpsWatchId = null;
@@ -68,6 +83,16 @@
   // PWA install prompt state
   let deferredInstallPrompt = null;
 
+  function formatZoneCountPl(n) {
+    if (n === 1) return '1 zbiornik';
+    const mod10 = n % 10;
+    const mod100 = n % 100;
+    if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) {
+      return `${n} zbiorniki`;
+    }
+    return `${n} zbiorników`;
+  }
+
   function loadPrefs() {
     try {
       const raw = localStorage.getItem(PREFS_KEY);
@@ -85,7 +110,8 @@
         stepKey: DATA.stepOrder[stepIdx],
         hillshadeOn,
         alpha: currentAlpha,
-        zoneId: DATA.zones[activeZoneIdx]?.id
+        zoneId: DATA.zones[activeZoneIdx]?.id,
+        zoneName: DATA.zones[activeZoneIdx]?.name
       };
       localStorage.setItem(PREFS_KEY, JSON.stringify(prefs));
     } catch {
@@ -106,9 +132,272 @@
     errorNotice.style.display = 'block';
   }
 
+  function setSyncPill(visible, text = 'Aktualizowanie map…') {
+    syncPillText.textContent = text;
+    syncPill.classList.toggle('visible', Boolean(visible));
+  }
+
   function updateOnlineStatus() {
     const offline = typeof navigator !== 'undefined' && navigator.onLine === false;
     offlinePill.classList.toggle('visible', offline);
+  }
+
+  // --- OTA Cache & Live Map Sync helpers ---
+  function supportsCacheApi() {
+    return typeof caches !== 'undefined' && typeof caches.open === 'function';
+  }
+
+  function getRemoteBaseUrl() {
+    if (isNative) return GITHUB_PAGES_BASE;
+    return new URL('./', window.location.href).href;
+  }
+
+  function cacheKeyFor(relPath) {
+    return new URL(relPath, window.location.href).href;
+  }
+
+  function revokeAllBlobUrls() {
+    for (const url of activeBlobUrls.values()) {
+      try {
+        URL.revokeObjectURL(url);
+      } catch {
+        // ignore
+      }
+    }
+    activeBlobUrls.clear();
+  }
+
+  async function openOtaCache() {
+    if (!supportsCacheApi()) return null;
+    try {
+      return await caches.open(OTA_CACHE_NAME);
+    } catch {
+      return null;
+    }
+  }
+
+  async function readOtaManifest() {
+    const cache = await openOtaCache();
+    if (!cache) return null;
+    try {
+      const res = await cache.match(cacheKeyFor('./data/manifest.json'));
+      if (!res || !res.ok) return null;
+      return await res.json();
+    } catch {
+      return null;
+    }
+  }
+
+  async function resolveAssetUrl(relPath) {
+    if (!relPath) return '';
+    if (!activeSourceIsOta) return relPath;
+    if (activeBlobUrls.has(relPath)) return activeBlobUrls.get(relPath);
+
+    const cache = await openOtaCache();
+    if (cache) {
+      try {
+        const hit = await cache.match(cacheKeyFor(relPath));
+        if (hit && hit.ok) {
+          const blob = await hit.blob();
+          const objUrl = URL.createObjectURL(blob);
+          activeBlobUrls.set(relPath, objUrl);
+          return objUrl;
+        }
+      } catch {
+        // fallback to direct path
+      }
+    }
+    return relPath;
+  }
+
+  async function fetchWithTimeout(url, options = {}, timeoutMs = 12000) {
+    const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timer = ctrl ? setTimeout(() => ctrl.abort(), timeoutMs) : null;
+    try {
+      return await fetch(url, ctrl ? { ...options, signal: ctrl.signal } : options);
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  }
+
+  async function loadInitialManifest() {
+    try {
+      const res = await fetch('./data/manifest.json');
+      if (res.ok) {
+        bundledManifest = await res.json();
+      }
+    } catch {
+      bundledManifest = null;
+    }
+
+    const otaManifest = await readOtaManifest();
+    const otaTime = otaManifest ? Number(otaManifest.generatedAt || 0) : 0;
+    const bundledTime = bundledManifest ? Number(bundledManifest.generatedAt || 0) : 0;
+
+    if (otaManifest && (!bundledManifest || otaTime >= bundledTime)) {
+      activeSourceIsOta = true;
+      return otaManifest;
+    }
+
+    if (bundledManifest) {
+      activeSourceIsOta = false;
+      return bundledManifest;
+    }
+
+    throw new Error('Brak lokalnego pliku manifest.json');
+  }
+
+  function getManifestFingerprint(m) {
+    if (!m) return '';
+    return String(m.dataHash || m.version || '');
+  }
+
+  async function checkForMapUpdates({ force = false } = {}) {
+    if (!DATA || !map || syncInProgress) return;
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+    if (!force && Date.now() - lastSyncCheckAt < SYNC_COOLDOWN_MS) return;
+
+    syncInProgress = true;
+    lastSyncCheckAt = Date.now();
+
+    try {
+      const remoteBase = getRemoteBaseUrl();
+      const manifestUrl = `${remoteBase}data/manifest.json?t=${Date.now()}`;
+      const res = await fetchWithTimeout(manifestUrl, { cache: 'no-store' }, 10000);
+      if (!res || !res.ok) return;
+
+      const remoteManifest = await res.json();
+      if (!remoteManifest || !Array.isArray(remoteManifest.zones) || remoteManifest.zones.length === 0) {
+        return;
+      }
+
+      const remoteHash = getManifestFingerprint(remoteManifest);
+      const currentHash = getManifestFingerprint(DATA);
+      if (!remoteHash || remoteHash === currentHash) {
+        return;
+      }
+
+      const cache = await openOtaCache();
+      if (!cache) return;
+
+      const existingOta = await readOtaManifest();
+      const existingHashes = existingOta?.fileHashes || {};
+      const bundledHashes = bundledManifest?.fileHashes || {};
+      const remoteHashes = remoteManifest.fileHashes || {};
+
+      const allAssetPaths = (remoteManifest.offlineAssets || []).filter(
+        (p) => p && p !== './data/manifest.json'
+      );
+
+      // Partition assets into: already cached in OTA, copyable locally from bundle, or needing remote fetch
+      const toCopyLocally = [];
+      const toDownload = [];
+
+      for (const relPath of allAssetPaths) {
+        const wantHash = remoteHashes[relPath];
+        const key = cacheKeyFor(relPath);
+        const alreadyInOta = await cache.match(key);
+        if (alreadyInOta && wantHash && existingHashes[relPath] === wantHash) {
+          continue;
+        }
+        if (wantHash && bundledHashes[relPath] === wantHash) {
+          toCopyLocally.push(relPath);
+        } else {
+          toDownload.push(relPath);
+        }
+      }
+
+      const totalWork = toCopyLocally.length + toDownload.length;
+      let completed = 0;
+
+      if (toDownload.length > 0) {
+        setSyncPill(true, `Aktualizowanie map… 0/${toDownload.length}`);
+      }
+
+      // Copy unchanged bundled assets into OTA cache at 0 network cost
+      for (const relPath of toCopyLocally) {
+        try {
+          const localRes = await fetch(relPath);
+          if (localRes && localRes.ok) {
+            await cache.put(cacheKeyFor(relPath), localRes);
+            completed++;
+            continue;
+          }
+        } catch {
+          // Fall back to remote download
+        }
+        toDownload.push(relPath);
+      }
+
+      // Download genuinely new/changed assets with concurrency 4
+      let downloaded = 0;
+      let failed = false;
+      const queue = [...toDownload];
+      const concurrency = 4;
+
+      const worker = async () => {
+        while (queue.length > 0 && !failed) {
+          const relPath = queue.shift();
+          const cleanRel = relPath.replace(/^\.\//, '');
+          const v = remoteHashes[relPath] || remoteHash;
+          const remoteUrl = `${remoteBase}${cleanRel}?v=${encodeURIComponent(v)}`;
+          try {
+            const assetRes = await fetchWithTimeout(remoteUrl, { cache: 'no-store' }, 20000);
+            if (!assetRes || !assetRes.ok) {
+              failed = true;
+              return;
+            }
+            await cache.put(cacheKeyFor(relPath), assetRes);
+            downloaded++;
+            completed++;
+            setSyncPill(true, `Aktualizowanie map… ${downloaded}/${toDownload.length}`);
+          } catch {
+            failed = true;
+            return;
+          }
+        }
+      };
+
+      await Promise.all(
+        Array.from({ length: Math.min(concurrency, queue.length) }, () => worker())
+      );
+
+      if (failed) {
+        // Atomic abort: old manifest remains active and intact
+        return;
+      }
+
+      // Atomically commit new manifest into OTA cache
+      const manifestResponse = new Response(JSON.stringify(remoteManifest), {
+        headers: { 'Content-Type': 'application/json; charset=utf-8' }
+      });
+      await cache.put(cacheKeyFor('./data/manifest.json'), manifestResponse);
+
+      // Prune obsolete files from OTA cache
+      const keepKeys = new Set([
+        cacheKeyFor('./data/manifest.json'),
+        ...allAssetPaths.map((p) => cacheKeyFor(p))
+      ]);
+      const cachedKeys = await cache.keys();
+      await Promise.all(
+        cachedKeys
+          .filter((req) => !keepKeys.has(req.url))
+          .map((req) => cache.delete(req))
+      );
+
+      // Hot-reload live map right away!
+      await hotReloadMapData(remoteManifest);
+      if (totalWork > 0 || remoteManifest.zones.length !== DATA.zones.length) {
+        showToast(`Zaktualizowano mapy (${formatZoneCountPl(remoteManifest.zones.length)})`, 3000);
+      } else {
+        showToast('Zaktualizowano mapy', 2400);
+      }
+    } catch {
+      // Offline or unreachable — keep existing offline maps silently
+    } finally {
+      setSyncPill(false);
+      syncInProgress = false;
+    }
   }
 
   function latLonToMerc(lat, lon) {
@@ -141,19 +430,30 @@
     if (depthGrids.has(zone.id)) return depthGrids.get(zone.id);
     if (depthGridPromises.has(zone.id)) return depthGridPromises.get(zone.id);
 
-    const p = fetch(zone.depthGridUrl)
-      .then((res) => {
+    const p = (async () => {
+      try {
+        if (activeSourceIsOta) {
+          const cache = await openOtaCache();
+          if (cache) {
+            const hit = await cache.match(cacheKeyFor(zone.depthGridUrl));
+            if (hit && hit.ok) {
+              const grid = await hit.json();
+              depthGrids.set(zone.id, grid);
+              return grid;
+            }
+          }
+        }
+        const res = await fetch(zone.depthGridUrl);
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        return res.json();
-      })
-      .then((grid) => {
+        const grid = await res.json();
         depthGrids.set(zone.id, grid);
         return grid;
-      })
-      .catch(() => null)
-      .finally(() => {
+      } catch {
+        return null;
+      } finally {
         depthGridPromises.delete(zone.id);
-      });
+      }
+    })();
 
     depthGridPromises.set(zone.id, p);
     return p;
@@ -161,7 +461,7 @@
 
   function preloadAllDepthGrids() {
     if (!DATA || !Array.isArray(DATA.zones)) return;
-    // Load active zone first, then remaining zones in background
+    const snapshotHash = getManifestFingerprint(DATA);
     const ordered = [
       DATA.zones[activeZoneIdx],
       ...DATA.zones.filter((_, idx) => idx !== activeZoneIdx)
@@ -169,6 +469,7 @@
 
     (async () => {
       for (const z of ordered) {
+        if (getManifestFingerprint(DATA) !== snapshotHash) return;
         await ensureDepthGrid(z);
       }
     })();
@@ -257,6 +558,92 @@
     setLegendOpen(!legendOpen);
   }
 
+  function clearMapOverlays() {
+    if (map) {
+      for (const ov of bathyOverlays) {
+        if (ov) map.removeLayer(ov);
+      }
+      for (const hs of hillshadeOverlays) {
+        if (hs) map.removeLayer(hs);
+      }
+    }
+    bathyOverlays = [];
+    hillshadeOverlays = [];
+  }
+
+  async function mountMapOverlays() {
+    clearMapOverlays();
+    if (!map || !DATA) return;
+
+    const initKey = DATA.stepOrder[stepIdx] || DATA.defaultStepKey;
+    const hsOp = hillshadeOn
+      ? Math.min(1.0, currentAlpha * (DATA.hillshadeStrength || 1.0))
+      : 0.0;
+
+    const resolvedBathy = await Promise.all(
+      DATA.zones.map((z) => resolveAssetUrl(z.pngs?.[initKey] || ''))
+    );
+    const resolvedHs = await Promise.all(
+      DATA.zones.map((z) => resolveAssetUrl(z.hillshadePngs?.[initKey] || ''))
+    );
+
+    bathyOverlays = DATA.zones.map((z, i) =>
+      L.imageOverlay(resolvedBathy[i], z.bounds, {
+        opacity: currentAlpha,
+        interactive: false
+      }).addTo(map)
+    );
+
+    hillshadeOverlays = DATA.zones.map((z, i) => {
+      if (!resolvedHs[i]) return null;
+      return L.imageOverlay(resolvedHs[i], z.bounds, {
+        opacity: hsOp,
+        interactive: false,
+        className: 'hs-3d-layer'
+      }).addTo(map);
+    });
+  }
+
+  async function hotReloadMapData(newManifest) {
+    const prevZone = DATA?.zones?.[activeZoneIdx];
+    const prevStepKey = DATA?.stepOrder?.[stepIdx];
+
+    DATA = newManifest;
+    activeSourceIsOta = true;
+    depthGrids.clear();
+    depthGridPromises.clear();
+    revokeAllBlobUrls();
+
+    // Preserve active depth step if still available
+    const nextStepIdx = DATA.stepOrder.indexOf(prevStepKey);
+    stepIdx = nextStepIdx >= 0 ? nextStepIdx : Math.max(0, DATA.stepOrder.indexOf(DATA.defaultStepKey));
+
+    // Preserve active zone by name or id if still present
+    let nextZoneIdx = -1;
+    if (prevZone) {
+      const normName = String(prevZone.name || '').trim().toLowerCase();
+      nextZoneIdx = DATA.zones.findIndex(
+        (z) => String(z.name || '').trim().toLowerCase() === normName || z.id === prevZone.id
+      );
+    }
+    const zoneChanged = nextZoneIdx < 0;
+    activeZoneIdx = nextZoneIdx >= 0 ? nextZoneIdx : 0;
+
+    await mountMapOverlays();
+    applyHillshadeState(false);
+    updateZoneSwitcherUI();
+    document.getElementById('step-lbl').textContent = `${DATA.steps[DATA.stepOrder[stepIdx]]?.step_label || DATA.stepOrder[stepIdx]} m`;
+    renderLegend();
+
+    if (zoneChanged && DATA.zones.length > 0) {
+      focusZone(activeZoneIdx, false);
+    } else {
+      savePrefs();
+    }
+
+    preloadAllDepthGrids();
+  }
+
   function applyHillshadeState(notify = false) {
     btn3d.classList.toggle('active', hillshadeOn);
     const hsOp = hillshadeOn ? Math.min(1.0, currentAlpha * (DATA.hillshadeStrength || 1.0)) : 0.0;
@@ -290,25 +677,33 @@
     applyBasemapByIndex(basemapIdx + 1, true);
   }
 
-  function applyDepthStepByIndex(idx, notify = false) {
+  async function applyDepthStepByIndex(idx, notify = false) {
     stepIdx = ((idx % DATA.stepOrder.length) + DATA.stepOrder.length) % DATA.stepOrder.length;
     const key = DATA.stepOrder[stepIdx];
     const st = DATA.steps[key];
     if (!st) return;
 
-    for (let i = 0; i < bathyOverlays.length; i++) {
-      const z = DATA.zones[i];
-      if (z.pngs && z.pngs[key]) {
-        bathyOverlays[i].setUrl(z.pngs[key]);
-      }
-      if (hillshadeOverlays[i] && z.hillshadePngs && z.hillshadePngs[key]) {
-        hillshadeOverlays[i].setUrl(z.hillshadePngs[key]);
-      }
-    }
     document.getElementById('step-lbl').textContent = `${st.step_label} m`;
     if (legendOpen) renderLegend();
     savePrefs();
     if (notify) showToast(`Przedziały głębokości: co ${st.step_label} m`, 1500);
+
+    const token = ++stepRenderToken;
+    const [bathyUrls, hsUrls] = await Promise.all([
+      Promise.all(DATA.zones.map((z) => resolveAssetUrl(z.pngs?.[key] || ''))),
+      Promise.all(DATA.zones.map((z) => resolveAssetUrl(z.hillshadePngs?.[key] || '')))
+    ]);
+
+    if (token !== stepRenderToken) return;
+
+    for (let i = 0; i < bathyOverlays.length; i++) {
+      if (bathyUrls[i]) {
+        bathyOverlays[i].setUrl(bathyUrls[i]);
+      }
+      if (hillshadeOverlays[i] && hsUrls[i]) {
+        hillshadeOverlays[i].setUrl(hsUrls[i]);
+      }
+    }
   }
 
   function cycleDepthStep() {
@@ -392,8 +787,12 @@
   }
 
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible' && gpsActive) {
-      acquireWakeLock();
+    if (document.visibilityState === 'visible') {
+      if (gpsActive) acquireWakeLock();
+      checkForMapUpdates();
+      if (swRegistration) {
+        swRegistration.update().catch(() => {});
+      }
     }
   });
 
@@ -728,7 +1127,7 @@
     }
   }
 
-  // Native Android integrations (StatusBar, SplashScreen, Hardware Back Button)
+  // Native Android integrations (StatusBar, SplashScreen, Hardware Back Button, Resume OTA check)
   async function initNativeIntegrations() {
     if (!isNative) return;
 
@@ -760,6 +1159,12 @@
             showToast('Naciśnij ponownie, aby zamknąć aplikację', 1800);
           }
         });
+
+        nativePlugins.App.addListener('appStateChange', ({ isActive }) => {
+          if (isActive) {
+            checkForMapUpdates();
+          }
+        });
       } catch {
         // Ignore listener setup error
       }
@@ -780,9 +1185,15 @@
 
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', () => {
-        navigator.serviceWorker.register('./sw.js', { scope: './' }).catch(() => {
-          // SW registration can fail on file:// or insecure HTTP; app still works
-        });
+        navigator.serviceWorker
+          .register('./sw.js', { scope: './' })
+          .then((reg) => {
+            swRegistration = reg;
+            reg.update().catch(() => {});
+          })
+          .catch(() => {
+            // SW registration can fail on file:// or insecure HTTP; app still works
+          });
       });
     }
 
@@ -902,6 +1313,7 @@
     window.addEventListener('online', () => {
       updateOnlineStatus();
       showToast('Połączenie z internetem przywrócone', 2000);
+      checkForMapUpdates({ force: true });
     });
     window.addEventListener('offline', () => {
       updateOnlineStatus();
@@ -920,9 +1332,7 @@
     }
 
     try {
-      const res = await fetch('./data/manifest.json');
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      DATA = await res.json();
+      DATA = await loadInitialManifest();
     } catch (err) {
       showFatalError(`Nie udało się wczytać danych batymetrycznych (${err.message}).`);
       return;
@@ -944,8 +1354,16 @@
         ? prefs.alpha
         : DATA.initAlpha;
 
-    const savedZoneIdx =
-      prefs.zoneId !== undefined ? DATA.zones.findIndex((z) => z.id === prefs.zoneId) : 0;
+    let savedZoneIdx = -1;
+    if (prefs.zoneName) {
+      const normName = String(prefs.zoneName).trim().toLowerCase();
+      savedZoneIdx = DATA.zones.findIndex(
+        (z) => String(z.name || '').trim().toLowerCase() === normName
+      );
+    }
+    if (savedZoneIdx < 0 && prefs.zoneId !== undefined) {
+      savedZoneIdx = DATA.zones.findIndex((z) => z.id === prefs.zoneId);
+    }
     activeZoneIdx = savedZoneIdx >= 0 ? savedZoneIdx : 0;
 
     // Sync slider UI with restored alpha
@@ -983,26 +1401,7 @@
       )
     };
 
-    const initKey = DATA.stepOrder[stepIdx];
-    bathyOverlays = DATA.zones.map((z) =>
-      L.imageOverlay(z.pngs[initKey], z.bounds, {
-        opacity: currentAlpha,
-        interactive: false
-      }).addTo(map)
-    );
-
-    hillshadeOverlays = DATA.zones.map((z) => {
-      const hsUrl = z.hillshadePngs ? z.hillshadePngs[initKey] : '';
-      if (!hsUrl) return null;
-      const hsOp = hillshadeOn
-        ? Math.min(1.0, currentAlpha * (DATA.hillshadeStrength || 1.0))
-        : 0.0;
-      return L.imageOverlay(hsUrl, z.bounds, {
-        opacity: hsOp,
-        interactive: false,
-        className: 'hs-3d-layer'
-      }).addTo(map);
-    });
+    await mountMapOverlays();
 
     map.on('mousemove', (e) => {
       const { lat, lng } = e.latlng;
@@ -1033,7 +1432,7 @@
     });
 
     applyBasemapByIndex(basemapIdx, false);
-    applyDepthStepByIndex(stepIdx, false);
+    document.getElementById('step-lbl').textContent = `${DATA.steps[DATA.stepOrder[stepIdx]]?.step_label || DATA.stepOrder[stepIdx]} m`;
     applyHillshadeState(false);
     updateZoneSwitcherUI();
     renderLegend();
@@ -1044,14 +1443,17 @@
       preloadAllDepthGrids();
       if (DATA.zones.length > 1) {
         showToast(
-          `Wczytano ${DATA.zones.length} zbiorniki — przełączaj w prawym górnym rogu`,
-          2800
+          `Wczytano ${formatZoneCountPl(DATA.zones.length)} — przełączaj w prawym górnym rogu`,
+          2600
         );
       }
     }
 
     loadingOverlay.classList.add('hidden');
     await initNativeIntegrations();
+
+    // Always check for latest maps from GitHub Pages on every app launch!
+    checkForMapUpdates({ force: true });
   }
 
   initApp();

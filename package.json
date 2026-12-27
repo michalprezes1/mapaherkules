@@ -1,6 +1,6 @@
 {
   "name": "mapy-batymetryczne-pzw-katowice",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Mapy Batymetryczne PZW Katowice — aplikacja PWA oraz Android (Capacitor)",
   "private": true,
   "scripts": {
