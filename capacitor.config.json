@@ -1,0 +1,27 @@
+{
+  "appId": "pl.pzwkatowice.mapybatymetryczne",
+  "appName": "Mapy Batymetryczne PZW Katowice",
+  "webDir": "www",
+  "server": {
+    "androidScheme": "https"
+  },
+  "android": {
+    "backgroundColor": "#14171c",
+    "allowMixedContent": false
+  },
+  "plugins": {
+    "SplashScreen": {
+      "launchShowDuration": 350,
+      "launchAutoHide": true,
+      "backgroundColor": "#14171c",
+      "androidSplashResourceName": "splash",
+      "androidScaleType": "CENTER_CROP",
+      "showSpinner": false
+    },
+    "StatusBar": {
+      "style": "DARK",
+      "backgroundColor": "#14171c",
+      "overlaysWebView": false
+    }
+  }
+}

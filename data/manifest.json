@@ -1,0 +1,291 @@
+{
+  "version": 1798381848029,
+  "initAlpha": 1,
+  "initHillshade": true,
+  "hillshadeStrength": 0.8,
+  "defaultStepKey": "0.5",
+  "stepOrder": [
+    "0.25",
+    "0.5",
+    "0.75",
+    "1"
+  ],
+  "steps": {
+    "1": {
+      "step_label": "1",
+      "levels": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "colors": [
+        "#fff7a8",
+        "#fd8d3c",
+        "#78c679",
+        "#1d91c0",
+        "#225ea8",
+        "#081d58"
+      ]
+    },
+    "0.25": {
+      "step_label": "0.25",
+      "levels": [
+        0,
+        0.25,
+        0.5,
+        0.75,
+        1,
+        1.25,
+        1.5,
+        1.75,
+        2,
+        2.25,
+        2.5,
+        2.75,
+        3,
+        3.25,
+        3.5,
+        3.75,
+        4,
+        4.25,
+        4.5,
+        4.75,
+        5,
+        5.25,
+        5.5,
+        5.75,
+        6
+      ],
+      "colors": [
+        "#fff7a8",
+        "#ffe584",
+        "#ffd360",
+        "#ffb84c",
+        "#ff9c3a",
+        "#f68139",
+        "#ec663e",
+        "#c47f52",
+        "#8ab570",
+        "#60c188",
+        "#3bb99e",
+        "#27acae",
+        "#219bba",
+        "#1e86bb",
+        "#206eb0",
+        "#2257a5",
+        "#24429a",
+        "#23308d",
+        "#1c2477",
+        "#1a1a67",
+        "#2b1669",
+        "#391168",
+        "#2a0c4f",
+        "#1b0636"
+      ]
+    },
+    "0.5": {
+      "step_label": "0.5",
+      "levels": [
+        0,
+        0.5,
+        1,
+        1.5,
+        2,
+        2.5,
+        3,
+        3.5,
+        4,
+        4.5,
+        5,
+        5.5,
+        6
+      ],
+      "colors": [
+        "#fff7a8",
+        "#ffd15c",
+        "#ff9636",
+        "#e85d3f",
+        "#78c679",
+        "#2bb6a8",
+        "#1d91c0",
+        "#225ea8",
+        "#253494",
+        "#161b66",
+        "#3b126b",
+        "#1b0636"
+      ]
+    },
+    "0.75": {
+      "step_label": "0.75",
+      "levels": [
+        0,
+        0.75,
+        1.5,
+        2.25,
+        3,
+        3.75,
+        4.5,
+        5.25,
+        6
+      ],
+      "colors": [
+        "#fff7a8",
+        "#fecc5c",
+        "#fd8d3c",
+        "#78c679",
+        "#1d91c0",
+        "#225ea8",
+        "#253494",
+        "#081d58"
+      ]
+    }
+  },
+  "defaultBasemap": "google_sat",
+  "basemapList": [
+    {
+      "id": "google_sat",
+      "label": "Google Sat",
+      "full": "Google Satellite"
+    },
+    {
+      "id": "geoportal_standard",
+      "label": "Geoportal",
+      "full": "Geoportal Ortofotomapa"
+    }
+  ],
+  "zones": [
+    {
+      "id": 1,
+      "name": "Zalew",
+      "xMin": 2159105.0546331364,
+      "xMax": 2159980.5365720303,
+      "yMin": 6518693.7840576675,
+      "yMax": 6519077.066747322,
+      "bounds": [
+        [
+          50.416343050072705,
+          19.39557070596661
+        ],
+        [
+          50.41853694869451,
+          19.403435294033397
+        ]
+      ],
+      "depthMin": 0,
+      "depthMax": 3.37,
+      "depthGridUrl": "./data/zones/1/depth-grid.json",
+      "pngs": {
+        "1": "./data/zones/1/bathy-1.png",
+        "0.25": "./data/zones/1/bathy-0.25.png",
+        "0.5": "./data/zones/1/bathy-0.5.png",
+        "0.75": "./data/zones/1/bathy-0.75.png"
+      },
+      "hillshadePngs": {
+        "1": "./data/zones/1/hillshade-1.png",
+        "0.25": "./data/zones/1/hillshade-0.25.png",
+        "0.5": "./data/zones/1/hillshade-0.5.png",
+        "0.75": "./data/zones/1/hillshade-0.75.png"
+      }
+    },
+    {
+      "id": 2,
+      "name": "Herkules",
+      "xMin": 2158244.4430365493,
+      "xMax": 2158683.720777298,
+      "yMin": 6519787.984246209,
+      "yMax": 6520104.937571824,
+      "bounds": [
+        [
+          50.42260595012592,
+          19.387839700457558
+        ],
+        [
+          50.42441994885718,
+          19.39178579954244
+        ]
+      ],
+      "depthMin": 0,
+      "depthMax": 5.03,
+      "depthGridUrl": "./data/zones/2/depth-grid.json",
+      "pngs": {
+        "1": "./data/zones/2/bathy-1.png",
+        "0.25": "./data/zones/2/bathy-0.25.png",
+        "0.5": "./data/zones/2/bathy-0.5.png",
+        "0.75": "./data/zones/2/bathy-0.75.png"
+      },
+      "hillshadePngs": {
+        "1": "./data/zones/2/hillshade-1.png",
+        "0.25": "./data/zones/2/hillshade-0.25.png",
+        "0.5": "./data/zones/2/hillshade-0.5.png",
+        "0.75": "./data/zones/2/hillshade-0.75.png"
+      }
+    },
+    {
+      "id": 3,
+      "name": "Ciągowice",
+      "xMin": 2153543.317680154,
+      "xMax": 2153825.05109089,
+      "yMin": 6525169.262054291,
+      "yMax": 6525552.495165021,
+      "bounds": [
+        [
+          50.4533948500752,
+          19.345608772855446
+        ],
+        [
+          50.45558674869152,
+          19.34813962714456
+        ]
+      ],
+      "depthMin": 0,
+      "depthMax": 5.93,
+      "depthGridUrl": "./data/zones/3/depth-grid.json",
+      "pngs": {
+        "1": "./data/zones/3/bathy-1.png",
+        "0.25": "./data/zones/3/bathy-0.25.png",
+        "0.5": "./data/zones/3/bathy-0.5.png",
+        "0.75": "./data/zones/3/bathy-0.75.png"
+      },
+      "hillshadePngs": {
+        "1": "./data/zones/3/hillshade-1.png",
+        "0.25": "./data/zones/3/hillshade-0.25.png",
+        "0.5": "./data/zones/3/hillshade-0.5.png",
+        "0.75": "./data/zones/3/hillshade-0.75.png"
+      }
+    }
+  ],
+  "offlineAssets": [
+    "./data/manifest.json",
+    "./data/zones/1/depth-grid.json",
+    "./data/zones/1/bathy-1.png",
+    "./data/zones/1/bathy-0.25.png",
+    "./data/zones/1/bathy-0.5.png",
+    "./data/zones/1/bathy-0.75.png",
+    "./data/zones/1/hillshade-1.png",
+    "./data/zones/1/hillshade-0.25.png",
+    "./data/zones/1/hillshade-0.5.png",
+    "./data/zones/1/hillshade-0.75.png",
+    "./data/zones/2/depth-grid.json",
+    "./data/zones/2/bathy-1.png",
+    "./data/zones/2/bathy-0.25.png",
+    "./data/zones/2/bathy-0.5.png",
+    "./data/zones/2/bathy-0.75.png",
+    "./data/zones/2/hillshade-1.png",
+    "./data/zones/2/hillshade-0.25.png",
+    "./data/zones/2/hillshade-0.5.png",
+    "./data/zones/2/hillshade-0.75.png",
+    "./data/zones/3/depth-grid.json",
+    "./data/zones/3/bathy-1.png",
+    "./data/zones/3/bathy-0.25.png",
+    "./data/zones/3/bathy-0.5.png",
+    "./data/zones/3/bathy-0.75.png",
+    "./data/zones/3/hillshade-1.png",
+    "./data/zones/3/hillshade-0.25.png",
+    "./data/zones/3/hillshade-0.5.png",
+    "./data/zones/3/hillshade-0.75.png"
+  ]
+}

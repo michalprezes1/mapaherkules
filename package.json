@@ -1,0 +1,27 @@
+{
+  "name": "mapy-batymetryczne-pzw-katowice",
+  "version": "1.0.0",
+  "description": "Mapy Batymetryczne PZW Katowice — aplikacja PWA oraz Android (Capacitor)",
+  "private": true,
+  "scripts": {
+    "extract": "node scripts/extract-from-export.mjs",
+    "copy:vendor": "node scripts/copy-vendor.mjs",
+    "build:web": "node scripts/build-web.mjs",
+    "cap:sync": "npm run build:web && npx cap sync android",
+    "android:apk": "npm run cap:sync && cd android && ./gradlew assembleDebug",
+    "android:release": "npm run cap:sync && cd android && ./gradlew assembleRelease",
+    "dev": "npx --yes serve . -l 4173"
+  },
+  "dependencies": {
+    "@capacitor/app": "^7.1.2",
+    "@capacitor/core": "^7.4.4",
+    "@capacitor/geolocation": "^7.1.8",
+    "@capacitor/splash-screen": "^7.0.5",
+    "@capacitor/status-bar": "^7.0.6",
+    "leaflet": "^1.9.4"
+  },
+  "devDependencies": {
+    "@capacitor/android": "^7.4.4",
+    "@capacitor/cli": "^7.4.4"
+  }
+}
